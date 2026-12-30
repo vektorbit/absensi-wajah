@@ -123,18 +123,52 @@ const pesanLuar = (geo, lok) => `Di luar jangkauan. Jarak Anda saat ini: ${jarak
 // ===================== WAJAH & LIVENESS =====================
 let janjiUnduh = null, janjiModel = null;
 
-/** Mengunduh model (sekitar 7 MB, lalu tersimpan di cache browser). */
+/** Mengunduh model (sekitar 13 MB, lalu tersimpan di cache browser). */
 function unduhModel() {
   janjiUnduh ??= (async () => {
     if (!window.faceapi) throw new Error('Pustaka pengenalan wajah gagal dimuat. Periksa koneksi internet, lalu tekan Sync.');
     let jam;
     const batas = new Promise((_, gagal) => { jam = setTimeout(() => gagal(new Error('Unduhan data pengenalan wajah terlalu lama. Pindah ke sinyal atau Wi-Fi yang lebih kuat, lalu coba lagi.')), CONFIG.MODEL_TIMEOUT_SEC * 1000); });
-    const muat = Promise.all(['tinyFaceDetector', 'faceLandmark68Net', 'faceRecognitionNet'].map((n) => faceapi.nets[n].loadFromUri(CONFIG.MODEL_URL)))
+    const muat = Promise.all([siapkanPembacaKedip(), ...['tinyFaceDetector', 'faceLandmark68Net', 'faceRecognitionNet'].map((n) => faceapi.nets[n].loadFromUri(CONFIG.MODEL_URL))])
       .catch(() => { throw new Error('Data pengenalan wajah gagal diunduh. Periksa koneksi internet, lalu coba lagi.'); });
     try { await Promise.race([muat, batas]); } finally { clearTimeout(jam); }
   })().catch((e) => { janjiUnduh = null; throw e; });
   return janjiUnduh;
 }
+
+let pembacaKedip = null;
+
+/** MediaPipe dipakai khusus untuk kedipan: jauh lebih peka terhadap mata terpejam daripada 68 titik face-api. */
+async function siapkanPembacaKedip() {
+  if (pembacaKedip) return;
+  const { FaceLandmarker, FilesetResolver } = await import(CONFIG.MEDIAPIPE_URL + 'vision_bundle.mjs');
+  const berkas = await FilesetResolver.forVisionTasks(CONFIG.MEDIAPIPE_URL + 'wasm');
+  pembacaKedip = await FaceLandmarker.createFromOptions(berkas, {
+    baseOptions: { modelAssetPath: CONFIG.BLINK_MODEL_URL, delegate: 'CPU' },
+    canvas: document.createElement('canvas'),
+    runningMode: 'VIDEO', numFaces: 2, outputFaceBlendshapes: true, outputFacialTransformationMatrixes: true
+  });
+}
+
+/** Satu frame: { wajah: kotak-kotak wajah, u: { kedip 0-1, putar: matriks rotasi, bentuk: tinggi dibagi lebar wajah, lebar } } */
+function bacaKedip(sumber) {
+  const h = pembacaKedip.detectForVideo(sumber, performance.now());
+  const w = sumber.videoWidth || sumber.width, t = sumber.videoHeight || sumber.height;
+  const wajah = h.faceLandmarks.map((p) => {
+    const x = p.map((q) => q.x * w), y = p.map((q) => q.y * t), kiri = Math.min(...x), atas = Math.min(...y);
+    return { detection: { box: { x: kiri, y: atas, width: Math.max(...x) - kiri, height: Math.max(...y) - atas } } };
+  });
+  if (wajah.length !== 1) return { wajah };
+  const nilai = (n) => h.faceBlendshapes[0].categories.find((c) => c.categoryName === n).score;
+  const m = h.facialTransformationMatrixes[0].data;
+  const putar = [0, 4, 8].flatMap((k) => { const v = [m[k], m[k + 1], m[k + 2]], n = Math.hypot(...v) || 1; return v.map((a) => a / n); });
+  const px = (i) => ({ x: h.faceLandmarks[0][i].x * w, y: h.faceLandmarks[0][i].y * t });
+  const bentuk = titik(px(10), px(152)) / (titik(px(234), px(454)) || 1); // Dahi-dagu dibagi pipi-pipi
+  return { wajah, u: { bentuk, lebar: titik(px(234), px(454)), kedip: Math.min(nilai('eyeBlinkLeft'), nilai('eyeBlinkRight')), putar } };
+}
+
+/** Sudut (derajat) antara dua arah kepala. */
+const bedaSudut = (a, b) => Math.acos(Math.max(-1, Math.min(1, (a.reduce((t, x, i) => t + x * b[i], 0) - 1) / 2))) * 180 / Math.PI;
 
 /**
  * Mengunduh model lalu menjalankannya sekali pada gambar kosong. Pemakaian pertama jauh lebih lambat karena GPU
@@ -146,11 +180,12 @@ function muatModel() {
     const kanvas = (w, h) => { const c = Object.assign(document.createElement('canvas'), { width: w, height: h }); c.getContext('2d').fillRect(0, 0, w, h); return c; };
     const langkah = [
       () => deteksiWajah(kanvas(480, 640)),
+      () => bacaKedip(kanvas(480, 640)),
       () => faceapi.nets.faceLandmark68Net.detectLandmarks(kanvas(150, 150)),
       () => faceapi.nets.faceRecognitionNet.computeFaceDescriptor(kanvas(150, 150))
     ];
     for (const jalan of langkah) {
-      await Promise.resolve(jalan()).catch(() => {});
+      try { await jalan(); } catch { /* hanya pemanasan */ }
       await tunggu(30); // Beri kesempatan layar merespons
     }
   })().catch((e) => { janjiModel = null; throw e; });
@@ -189,16 +224,28 @@ const wajar = (u, acuan) => u.aspek < acuan.aspek * 1.08 && u.aspek > acuan.aspe
 /** Tiap tantangan: buat(acuan) menghasilkan fungsi yang menerima ukuran per frame dan mengembalikan true saat selesai. */
 const TANTANGAN = {
   kedip: {
-    nama: 'Kedip Mata', teks: 'Kedipkan mata 2 kali', petunjuk: 'Pejamkan perlahan, lalu buka kembali.',
-    buat(acuan) {
-      const batasTutup = Math.min(CONFIG.EAR_BLINK_THRESHOLD, acuan.ear * 0.8);
-      let tertutup = false, jumlah = 0;
+    nama: 'Kedip Mata', teks: 'Kedipkan mata 2 kali', petunjuk: 'Kepala tetap diam. Pejamkan kedua mata, lalu buka kembali.',
+    /**
+     * dasar = nilai kedip dan bentuk wajah saat mata terbuka. Foto yang dimiringkan juga menaikkan nilai kedip,
+     * tetapi bentuk, ukuran, atau arah wajahnya ikut berubah, sedangkan pada kedipan asli semuanya tetap.
+     */
+    buat(dasar) {
+      const tetap = (u) => Math.abs(u.bentuk / dasar.bentuk - 1) < CONFIG.BLINK_MAX_SHAPE 
+        && Math.abs(u.lebar / terbuka.lebar - 1) < CONFIG.BLINK_MAX_SIZE && bedaSudut(u.putar, terbuka.putar) < CONFIG.BLINK_MAX_HEAD_DEG;
+      let terbuka = null, tertutup = false, jumlah = 0, kedipDasar = dasar.kedip;
       return (u) => {
-        // Foto yang dimiringkan juga memipihkan mata, tetapi bentuk wajahnya ikut memipih: abaikan.
-        const tegak = Math.abs(u.aspek / acuan.aspek - 1) < 0.12;
-        if (!tertutup && tegak && u.ear < batasTutup) tertutup = true;
-        else if (tertutup && u.ear > acuan.ear * 0.88) { tertutup = false; jumlah++; }
-        return jumlah >= 2;
+        // Jika mata sempat terpejam saat nilai dasar diambil, turunkan dasarnya begitu mata terlihat lebih terbuka.
+        if (u.kedip < kedipDasar - 0.2) kedipDasar = u.kedip + 0.05;
+        const naik = u.kedip - kedipDasar;
+        if (naik < CONFIG.BLINK_RISE * 0.5) {
+          if (tertutup && tetap(u)) jumlah++;
+          tertutup = false;
+          terbuka = u;
+        } else if (terbuka && !tetap(u)) {
+          tertutup = false;
+          terbuka = null; // Kepala bergerak: tunggu mata terbuka lagi
+        } else if (terbuka && naik > CONFIG.BLINK_RISE) tertutup = true;
+        return jumlah;
       };
     }
   },
@@ -338,6 +385,39 @@ async function cariWajahCocok(s, detik, judul) {
   throw new Error(sebab);
 }
 
+/** Tantangan kedip. true jika dua kedipan terbaca, false jika waktu habis. */
+async function tantanganKedip(s, nomor) {
+  const video = $('#scan-video'), t = TANTANGAN.kedip;
+  const baca = async () => {
+    const h = bacaKedip(video);
+    layar.kotak(h.wajah, true);
+    await tunggu(15);
+    cekBatal(s);
+    return h;
+  };
+  layar.teks('Buka mata, lihat ke kamera', nomor + 'Tahan sebentar.');
+  const sampel = [];
+  const batas = performance.now() + 8000;
+  while (sampel.length < 8) {
+    if (performance.now() > batas) return false;
+    const { u } = await baca();
+    if (u) sampel.push(u);
+  }
+  const cek = t.buat({ kedip: median(sampel.map((u) => u.kedip)), bentuk: median(sampel.map((u) => u.bentuk)) });
+  const durasi = CONFIG.LIVENESS_TIMEOUT_SEC * 1000, mulai = performance.now();
+  let jumlah = 0;
+  while (jumlah < 2) {
+    const sisa = durasi - (performance.now() - mulai);
+    if (sisa <= 0) return false;
+    layar.bar(sisa / durasi * 100);
+    const { wajah, u } = await baca();
+    if (wajah.length > 1) layar.teks(...pesanJumlah(wajah.length));
+    else layar.teks(jumlah ? 'Terbaca 1, kedip sekali lagi' : t.teks, nomor + t.petunjuk);
+    if (u) jumlah = cek(u);
+  }
+  return true;
+}
+
 /** Menjalankan tantangan acak. Mengembalikan nama gerakan, atau null jika waktu habis. */
 async function jalankanLiveness(s) {
   const video = $('#scan-video');
@@ -360,11 +440,12 @@ async function jalankanLiveness(s) {
   const daftar = pilihTantangan();
   for (const [i, id] of daftar.entries()) {
     const t = TANTANGAN[id];
+    const nomor = daftar.length > 1 ? `Tantangan ${i + 1} dari ${daftar.length}. ` : '';
+    let selesai = id === 'kedip';
+    if (selesai && !(await tantanganKedip(s, nomor))) return null;
     const cek = t.buat(acuan);
     const durasi = CONFIG.LIVENESS_TIMEOUT_SEC * 1000;
     const mulai = performance.now();
-    const nomor = daftar.length > 1 ? `Tantangan ${i + 1} dari ${daftar.length}. ` : '';
-    let selesai = false;
     while (!selesai) {
       const sisa = durasi - (performance.now() - mulai);
       if (sisa <= 0) return null;
@@ -394,7 +475,7 @@ async function siapkanKamera(s) {
   await bukaKamera(video);
   if (s.batal && !scan) matikanKamera(video);
   cekBatal(s);
-  layar.teks('Mengunduh data pengenalan wajah', 'Sekitar 7 MB, hanya pada pemakaian pertama.');
+  layar.teks('Mengunduh data pengenalan wajah', 'Sekitar 13 MB, hanya pada pemakaian pertama.');
   await model;
   cekBatal(s);
   layar.teks('Menyiapkan pengenalan wajah', 'Gambar bisa berhenti beberapa detik. Mohon tunggu.');
