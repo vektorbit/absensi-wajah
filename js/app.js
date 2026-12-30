@@ -242,8 +242,9 @@ let scan = null; // Sesi scan aktif: { batal, lepas }
 class ScanBatal extends Error {}
 
 const layar = {
+  langkah: [],
   tahap(aktif) {
-    isi($('#scan-steps'), ['Lokasi', 'Wajah', 'Gerakan'].map((t, i) => `<li class="flex items-center gap-1.5 border-t-2 pt-2 ${i <= aktif ? 'border-sun text-white' : 'border-white/20 text-white/70'}">
+    isi($('#scan-steps'), this.langkah.map((t, i) => `<li class="flex items-center gap-1.5 border-t-2 pt-2 ${i <= aktif ? 'border-sun text-white' : 'border-white/20 text-white/70'}">
       ${i < aktif ? icon('check', '!h-4 !w-4 text-sun') : ''}${t}</li>`).join(''));
   },
   teks(teks, petunjuk = '') { $('#scan-text').textContent = teks; $('#scan-hint').textContent = petunjuk; },
@@ -286,10 +287,10 @@ async function cariWajahCocok(s, detik, judul) {
       layar.teks(...pesanJumlah(hasil.length));
     } else {
       const u = ukurWajah(hasil[0].landmarks.positions);
-      const jarak = jarakWajah([...hasil[0].descriptor], s.acuanWajah);
+      const jarak = s.acuanWajah ? jarakWajah([...hasil[0].descriptor], s.acuanWajah) : 0; // Tanpa acuan: pendaftaran baru
       cocok = jarak <= CONFIG.FACE_MATCH_THRESHOLD;
       if (Math.abs(u.yaw - 0.5) > 0.12) { layar.teks('Lihat lurus ke kamera'); cocok = false; }
-      else if (!cocok) { sebab = 'Wajah tidak cocok dengan data terdaftar.'; layar.teks('Wajah belum cocok', 'Lepas masker atau kacamata gelap, lalu lihat lurus ke kamera.'); }
+      else if (!cocok) { sebab = s.pesanBeda; layar.teks('Wajah belum cocok', 'Lepas masker atau kacamata gelap, lalu lihat lurus ke kamera.'); }
       else layar.teks(judul);
     }
     layar.kotak(hasil, cocok);
@@ -347,8 +348,56 @@ async function jalankanLiveness(s) {
   return daftar.map((id) => TANTANGAN[id].nama).join(' + ');
 }
 
-async function prosesScan(s, aksi) {
+async function siapkanKamera(s) {
+  layar.teks('Menyiapkan kamera', 'Pemuatan pertama bisa memakan waktu lebih lama.');
+  const video = $('#scan-video');
+  matikanKamera(video);
+  await Promise.all([muatModel(), bukaKamera(video)]);
+  if (s.batal && !scan) matikanKamera(video);
+  cekBatal(s);
+  return video;
+}
+
+/** Mengulang tantangan sampai lolos atau dibatalkan. */
+async function wajibLiveness(s) {
+  if (!CONFIG.ENABLE_LIVENESS) return 'Tidak aktif';
+  let metode;
+  while (!(metode = await jalankanLiveness(s))) {
+    layar.bar(0);
+    layar.teks('Waktu habis', 'Gerakan belum terbaca. Tantangan berikutnya bisa berbeda.');
+    await tungguTombol(s, 'Ulangi Tantangan');
+  }
+  return metode;
+}
+
+/** Pendaftaran wajah oleh pegawai: kamera langsung + liveness, tanpa unggah foto. */
+async function prosesDaftar(s) {
+  layar.langkah = ['Wajah', 'Gerakan', 'Simpan'];
+  s.acuanWajah = null;
+  s.pesanBeda = 'Wajah berubah di tengah pendaftaran. Ulangi dengan orang yang sama.';
+  layar.tahap(0);
+  layar.bar(0);
+  const video = await siapkanKamera(s);
+  s.acuanWajah = [...(await cariWajahCocok(s, 25, 'Wajah terbaca')).descriptor];
+  layar.tahap(1);
+  const metode = await wajibLiveness(s);
+  layar.tahap(2);
+  layar.bar(100);
+  const sampel = [];
+  while (sampel.length < 3) sampel.push((await cariWajahCocok(s, 15, 'Tahan, lihat lurus ke kamera')).descriptor);
+  matikanKamera(video);
+  layar.teks('Menyimpan wajah', 'Jangan tutup halaman ini.');
+  s.mengirim = true;
+  return api('daftarWajahSaya', { descriptor: rataRata(sampel), liveness_method: metode });
+}
+
+const rataRata = (sampel) => Array.from({ length: 128 }, (_, k) => sampel.reduce((t, d) => t + d[k], 0) / sampel.length);
+
+async function prosesAbsen(s, aksi) {
   const lok = state.dash.lokasi;
+  layar.langkah = ['Lokasi', 'Wajah', 'Gerakan'];
+  s.acuanWajah = state.dash.face_descriptor;
+  s.pesanBeda = 'Wajah tidak cocok dengan data terdaftar.';
 
   // Tahap 1: lokasi
   layar.tahap(0);
@@ -366,24 +415,12 @@ async function prosesScan(s, aksi) {
 
   // Tahap 2: satu wajah dan cocok
   layar.tahap(1);
-  layar.teks('Menyiapkan kamera', 'Pemuatan pertama bisa memakan waktu lebih lama.');
-  const video = $('#scan-video');
-  matikanKamera(video);
-  await Promise.all([muatModel(), bukaKamera(video)]);
-  if (s.batal && !scan) matikanKamera(video);
-  cekBatal(s);
+  const video = await siapkanKamera(s);
   await cariWajahCocok(s, 25, 'Wajah cocok');
 
   // Tahap 3: liveness
   layar.tahap(2);
-  let metode = 'Tidak aktif';
-  if (CONFIG.ENABLE_LIVENESS) {
-    while (!(metode = await jalankanLiveness(s))) {
-      layar.bar(0);
-      layar.teks('Waktu habis', 'Gerakan belum terbaca. Tantangan berikutnya bisa berbeda.');
-      await tungguTombol(s, 'Ulangi Tantangan');
-    }
-  }
+  const metode = await wajibLiveness(s);
 
   // Cocokkan sekali lagi agar orangnya tidak bisa ditukar setelah tantangan selesai.
   layar.bar(100);
@@ -399,10 +436,11 @@ async function prosesScan(s, aksi) {
   });
 }
 
-async function mulaiScan(aksi) {
+/** Membuka layar scan dan menjalankan proses(s) sampai berhasil atau dibatalkan. */
+async function mulaiScan(judulScan, proses, pesanSukses, pesanGagal) {
   if (scan) return;
-  const s = scan = { batal: false, lepas: null, mengirim: false, acuanWajah: state.dash.face_descriptor };
-  $('#scan-title').textContent = 'Absen ' + aksi;
+  const s = scan = { batal: false, lepas: null, mengirim: false };
+  $('#scan-title').textContent = judulScan;
   $('#scan-retry').classList.add('hidden');
   $('#scanner').classList.replace('hidden', 'flex');
   document.body.style.overflow = 'hidden';
@@ -410,15 +448,15 @@ async function mulaiScan(aksi) {
     for (;;) {
       try {
         // Pembatalan langsung berlaku walau GPS atau model masih dimuat.
-        const r = await Promise.race([prosesScan(s, aksi), new Promise((_, gagal) => { s.hentikan = () => gagal(new ScanBatal()); })]);
-        toast(`Absen ${aksi.toLowerCase()} tercatat pukul ${r.jam}. Status: ${r.status}.`);
+        const r = await Promise.race([proses(s), new Promise((_, gagal) => { s.hentikan = () => gagal(new ScanBatal()); })]);
+        toast(pesanSukses(r));
         break;
       } catch (e) {
         if (e instanceof ScanBatal || s.batal || !state.sesi) break;
         s.mengirim = false;
         matikanKamera($('#scan-video'));
         layar.bar(0);
-        layar.teks('Absen belum berhasil', e.message);
+        layar.teks(pesanGagal, e.message);
         await tungguTombol(s, 'Coba Lagi');
       }
     }
@@ -436,7 +474,7 @@ async function mulaiScan(aksi) {
 
 function batalScan() {
   if (!scan) return;
-  if (scan.mengirim) return toast('Absen sedang disimpan. Tunggu sebentar.', 'gagal');
+  if (scan.mengirim) return toast('Data sedang disimpan. Tunggu sebentar.', 'gagal');
   scan.batal = true;
   scan.lepas?.();
   scan.hentikan?.();
@@ -603,8 +641,9 @@ function htmlBeranda(d) {
       <div class="space-y-3 p-5">
         ${a && Number(a.menit_terlambat) > 0 ? `<p class="text-sm">Terlambat ${esc(a.menit_terlambat)} menit.</p>` : ''}
         ${d.pesan ? `<p class="rounded-lg bg-mist px-3 py-2 text-sm">${esc(d.pesan)}</p>` : ''}
-        ${!d.face_descriptor ? '<p class="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">Wajah Anda belum terdaftar. Minta admin mendaftarkannya sebelum absen.</p>' : ''}
-        ${d.aksi ? `<button id="tombol-absen" class="btn-main w-full !py-4 !text-base" data-act="absen" disabled>${icon('scan-face')} Absen ${d.aksi}</button>` : ''}
+        ${!d.face_descriptor ? `<p class="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">Wajah Anda belum terdaftar. Daftarkan dulu sebelum absen.</p>
+          <button class="btn-main w-full !py-4 !text-base" data-act="daftarWajahSaya">${icon('scan-face')} Daftarkan Wajah</button>` : ''}
+        ${d.aksi && d.face_descriptor ? `<button id="tombol-absen" class="btn-main w-full !py-4 !text-base" data-act="absen" disabled>${icon('scan-face')} Absen ${d.aksi}</button>` : ''}
       </div></section>
     <section class="panel p-5"><div class="flex items-center justify-between gap-3"><h2 class="font-bold">${esc(d.lokasi.office_name)}</h2>
       <button class="btn-line btn-sm" data-act="cekLokasi">${icon('locate-fixed', '!h-4 !w-4')} Perbarui</button></div><div id="geo" class="mt-3" aria-live="polite"></div></section>
@@ -675,7 +714,7 @@ Object.assign(HALAMAN, {
       ${state.pegawai.map((p) => `<tr data-cari="${esc((p.nama + ' ' + p.nip_username + ' ' + p.jabatan).toLowerCase())}"><td class="font-semibold">${esc(p.nama)}</td><td>${esc(p.nip_username)}</td><td>${esc(p.jabatan || '-')}</td><td>${p.role === 'admin' ? 'Admin' : 'Pegawai'}</td>
         <td><span class="chip ${p.punya_wajah ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-900'}">${p.punya_wajah ? 'Terdaftar' : 'Belum'}</span></td>
         <td>${p.is_active ? 'Aktif' : '<span class="text-red-700">Nonaktif</span>'}</td>
-        <td><div class="flex justify-end gap-2"><button class="btn-line btn-sm" data-act="daftarWajah" data-id="${esc(p.id)}">${p.punya_wajah ? 'Ubah Wajah' : 'Daftar Wajah'}</button>
+        <td><div class="flex justify-end gap-2"><button class="btn-line btn-sm" data-act="${p.punya_wajah ? 'resetWajah' : 'daftarWajah'}" data-id="${esc(p.id)}">${p.punya_wajah ? 'Reset Wajah' : 'Daftar Wajah'}</button>
           <button class="btn-line btn-sm" data-act="formPegawai" data-id="${esc(p.id)}">Edit</button>
           <button class="${p.is_active ? 'btn-bad' : 'btn-line'} btn-sm" data-act="statusPegawai" data-id="${esc(p.id)}">${p.is_active ? 'Nonaktifkan' : 'Aktifkan'}</button></div></td></tr>`).join('')}
       </tbody></table></section>`);
@@ -796,7 +835,7 @@ async function ekstrakWajah(sumber, jumlah) {
   }
   if (kumpulan.length < jumlah) throw new Error('Wajah tidak terdeteksi. Coba dengan cahaya lebih terang dan posisi lebih dekat.');
   if (Math.abs(ukurWajah(kumpulan[0].landmarks.positions).yaw - 0.5) > 0.12) throw new Error('Wajah harus menghadap lurus ke depan.');
-  return Array.from({ length: 128 }, (_, k) => kumpulan.reduce((s, h) => s + h.descriptor[k], 0) / jumlah);
+  return rataRata(kumpulan.map((h) => h.descriptor));
 }
 
 function gambarReg(sumber, w, h) {
@@ -845,7 +884,21 @@ const AKSI = {
     const jam = new Date(Date.now() + state.selisihJam).toLocaleTimeString('en-GB', { timeZone: d.timezone }).slice(0, 5);
     if (d.aksi === 'Pulang' && jam < d.hari.jam_pulang &&
       !await konfirmasi('Pulang lebih awal?', `Jam pulang hari ini ${d.hari.jam_pulang}. Absen sekarang akan tercatat sebagai Pulang Cepat.`, 'Tetap Absen Pulang')) return;
-    mulaiScan(d.aksi); // Tidak ditunggu: tombol pemicunya diganti saat scan selesai.
+    // Tidak ditunggu: tombol pemicunya diganti saat scan selesai.
+    mulaiScan('Absen ' + d.aksi, (s) => prosesAbsen(s, d.aksi), (r) => `Absen ${d.aksi.toLowerCase()} tercatat pukul ${r.jam}. Status: ${r.status}.`, 'Absen belum berhasil');
+  },
+
+  async daftarWajahSaya() {
+    if (!await konfirmasi('Daftarkan wajah Anda?', 'Data wajah disimpan sebagai angka dan hanya dipakai untuk absensi. Lepas masker dan kacamata gelap, lalu cari tempat yang terang. Setelah tersimpan, perubahan hanya bisa dilakukan lewat reset oleh admin.', 'Setuju dan Mulai')) return;
+    mulaiScan('Daftar Wajah', prosesDaftar, () => 'Wajah berhasil didaftarkan. Anda sudah bisa absen.', 'Pendaftaran belum berhasil');
+  },
+
+  async resetWajah(d) {
+    const p = state.pegawai.find((x) => x.id === d.id);
+    if (!await konfirmasi('Reset wajah?', `Data wajah ${p.nama} akan dihapus. Pegawai tidak bisa absen sampai mendaftarkan wajahnya lagi dari akunnya.`, 'Reset Wajah')) return;
+    await api('resetWajah', { id: p.id });
+    toast('Wajah direset. Pegawai bisa mendaftar ulang dari akunnya.');
+    return bukaTab('pegawai');
   },
 
   gantiPassword() {
