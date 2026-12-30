@@ -507,7 +507,8 @@ const MENU = {
 
 function tampilKerangka() {
   const u = state.sesi.user;
-  const tombolAkun = `<button data-act="gantiPassword" class="rounded-lg p-2 hover:bg-white/10" aria-label="Ganti password" title="Ganti password">${icon('key-round')}</button>
+  const tombolAkun = `<button data-act="sync" class="flex items-center gap-1.5 rounded-lg p-2 text-xs font-semibold hover:bg-white/10" title="Muat versi dan data terbaru">${icon('refresh-cw')}Sync</button>
+    <button data-act="gantiPassword" class="rounded-lg p-2 hover:bg-white/10" aria-label="Ganti password" title="Ganti password">${icon('key-round')}</button>
     <button data-act="keluar" class="rounded-lg p-2 hover:bg-white/10" aria-label="Keluar" title="Keluar">${icon('log-out')}</button>`;
   const pindah = u.role === 'admin' ? `<button data-act="gantiMode" class="rounded-lg px-3 py-2 text-xs font-semibold hover:bg-white/10">${state.mode === 'admin' ? 'Mode Pegawai' : 'Mode Admin'}</button>` : '';
   if (state.mode === 'admin') {
@@ -554,9 +555,40 @@ function isiTab(id, el, html) {
 const judul = (teks, aksi = '') => `<div class="mb-5 flex flex-wrap items-center justify-between gap-3"><h1 class="text-2xl font-extrabold tracking-tight">${teks}</h1><div class="flex flex-wrap gap-2">${aksi}</div></div>`;
 
 function masukAplikasi() {
-  state.mode = state.sesi.user.role === 'admin' ? 'admin' : 'user';
+  const admin = state.sesi.user.role === 'admin';
+  const asal = ambilAsalSync();
+  state.mode = admin && asal?.mode !== 'user' ? 'admin' : 'user';
   tampilKerangka();
-  bukaTab(MENU[state.mode][0][0]);
+  bukaTab(MENU[state.mode].some(([id]) => id === asal?.tab) ? asal.tab : MENU[state.mode][0][0]);
+  if (asal) toast('Sync selesai. Aplikasi dan data sudah versi terbaru.');
+}
+
+const KUNCI_SYNC = 'absensi_wajah_sync';
+
+/** Halaman yang dibuka sebelum Sync, dibaca sekali setelah aplikasi dimuat ulang. */
+function ambilAsalSync() {
+  try {
+    const asal = JSON.parse(sessionStorage.getItem(KUNCI_SYNC));
+    sessionStorage.removeItem(KUNCI_SYNC);
+    return asal;
+  } catch { return null; }
+}
+
+/** Memperbarui cache browser dengan halaman dan skrip terbaru dari server, lalu memuat ulang aplikasi. */
+async function sinkronkan() {
+  const ambil = async (url) => {
+    const res = await fetch(url, { cache: 'reload' });
+    if (!res.ok) throw new Error();
+    return res.text();
+  };
+  try {
+    const halaman = new DOMParser().parseFromString(await ambil(location.href.split('#')[0]), 'text/html');
+    await Promise.all($$('script[src^="js/"]', halaman).map((el) => ambil(el.getAttribute('src'))));
+  } catch {
+    throw new Error('Sync gagal. Periksa koneksi internet, lalu coba lagi.');
+  }
+  try { sessionStorage.setItem(KUNCI_SYNC, JSON.stringify({ mode: state.mode, tab: state.tab })); } catch { /* tetap dimuat ulang, kembali ke halaman awal */ }
+  location.reload();
 }
 
 function keluar() {
@@ -877,6 +909,7 @@ const AKSI = {
   tutupModal,
   batalScan,
   keluar,
+  sync: sinkronkan,
   tab: (d) => bukaTab(d.id),
   gantiMode() { state.mode = state.mode === 'admin' ? 'user' : 'admin'; tampilKerangka(); return bukaTab(MENU[state.mode][0][0]); },
   cekLokasi: perbaruiGeo,
