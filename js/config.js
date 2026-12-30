@@ -1,0 +1,24 @@
+/* ABSENSI WAJAH - Konfigurasi | Author: IT FOURSKA | Pengembang: Deva Suryanta */
+const CONFIG = {
+  // URL Web App Google Apps Script (berakhiran /exec)
+  API_URL: 'https://script.google.com/macros/s/AKfycbyuRbwFo9HQ27HeU5HdP7OtBmikNbtGObr0_uyPcaWt1N20f3IoD0RIsFbOnYv8jYCn/exec',
+
+  // Liveness (anti-foto)
+  ENABLE_LIVENESS: true,
+  LIVENESS_TIMEOUT_SEC: 10,     // Batas waktu per tantangan
+  EAR_BLINK_THRESHOLD: 0.24,    // Mata dianggap tertutup di bawah nilai ini. Naikkan jika kedipan sulit terbaca.
+  NOD_THRESHOLD: 0.08,          // Turunkan jika anggukan sulit terbaca
+  TURN_THRESHOLD: 0.15,         // Turunkan jika tengokan sulit terbaca
+
+  // Kecocokan wajah: makin kecil makin ketat. Samakan dengan FACE_MATCH_THRESHOLD di Code.gs.
+  FACE_MATCH_THRESHOLD: 0.5,
+
+  // Snapshot
+  SNAPSHOT_MAX_WIDTH: 640,
+  SNAPSHOT_QUALITY: 0.6,
+
+  // Pemisah kolom CSV: ';' untuk Excel berbahasa Indonesia, ',' untuk Excel berbahasa Inggris
+  CSV_DELIMITER: ';',
+
+  MODEL_URL: 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/model/'
+};

@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="author" content="IT FOURSKA">
+  <meta name="developer" content="Deva Suryanta">
+  <meta name="description" content="Absensi pegawai dengan scan wajah, liveness detection, dan validasi lokasi GPS.">
+  <meta name="theme-color" content="#16302B">
+  <title>Absensi Wajah</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%2316302B'/><path d='M8 12V8h4M20 8h4v4M24 20v4h-4M12 24H8v-4M12 16l3 3 5-6' fill='none' stroke='%23F2B632' stroke-width='2.4'/></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: { sans: ['"Plus Jakarta Sans"', 'system-ui', 'sans-serif'] },
+          colors: {
+            ink: '#16302B', pine: '#1F6F5C', mist: '#EDF2EF', line: '#D5DFDA', soft: '#5B6F69', sun: '#F2B632'
+          }
+        }
+      }
+    };
+  </script>
+  <style type="text/tailwindcss">
+    @layer base {
+      body { @apply bg-mist text-ink font-sans antialiased; }
+      :focus-visible { outline: 3px solid #F2B632; outline-offset: 2px; }
+      h1, h2, h3 { text-wrap: balance; }
+    }
+    @layer components {
+      .btn { @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold transition disabled:opacity-50 disabled:cursor-not-allowed; }
+      .btn-main { @apply btn bg-pine text-white hover:bg-ink; }
+      .btn-line { @apply btn border border-line bg-white hover:border-pine; }
+      .btn-bad { @apply btn border border-red-200 bg-white text-red-700 hover:bg-red-50; }
+      .btn-sm { @apply px-3 py-1.5 text-xs; }
+      .field { @apply w-full rounded-lg border border-line bg-white px-3 py-2.5 text-base md:text-sm; }
+      .label { @apply mb-1 block text-sm font-medium; }
+      .panel { @apply rounded-xl border border-line bg-white; }
+      .chip { @apply inline-flex items-center rounded-md px-2 py-0.5 text-xs font-semibold whitespace-nowrap; }
+      .tbl { @apply w-full text-left text-sm; }
+      .tbl th { @apply border-b border-line px-4 py-3 text-xs font-semibold text-soft whitespace-nowrap; }
+      .tbl td { @apply border-b border-line/60 px-4 py-3 align-middle; }
+      .tbl tr:last-child td { @apply border-b-0; }
+      .icon { @apply h-5 w-5 shrink-0; }
+    }
+    .mirror { transform: scaleX(-1); }
+    /* Tepi berlubang seperti kartu absen kertas */
+    .perforated { background-image: radial-gradient(circle at 50% 0, #EDF2EF 5px, transparent 5.5px); background-size: 18px 10px; background-repeat: repeat-x; }
+    @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+  </style>
+</head>
+<body>
+  <div id="app"><p class="p-8 text-center text-soft">Memuat aplikasi…</p></div>
+
+  <!-- Dialog umum -->
+  <dialog id="modal" class="w-[calc(100%-2rem)] max-w-lg rounded-xl p-0 text-ink backdrop:bg-ink/60">
+    <div class="flex items-center justify-between border-b border-line px-5 py-4">
+      <h2 id="modal-title" class="font-bold"></h2>
+      <button type="button" data-act="tutupModal" class="rounded p-1 hover:bg-mist" aria-label="Tutup"><i data-lucide="x" class="icon"></i></button>
+    </div>
+    <div id="modal-body" class="p-5"></div>
+  </dialog>
+
+  <!-- Layar scan wajah -->
+  <div id="scanner" class="fixed inset-0 z-40 hidden flex-col bg-ink text-white" role="dialog" aria-modal="true" aria-labelledby="scan-title">
+    <div class="mx-auto flex w-full max-w-md items-center justify-between px-5 py-4">
+      <h2 id="scan-title" class="text-lg font-bold"></h2>
+      <button type="button" data-act="batalScan" class="rounded p-2 hover:bg-white/10" aria-label="Batalkan scan"><i data-lucide="x" class="icon"></i></button>
+    </div>
+    <ol id="scan-steps" class="mx-auto grid w-full max-w-md grid-cols-3 gap-2 px-5 text-xs font-semibold"></ol>
+    <div class="mx-auto flex min-h-0 w-full max-w-md flex-1 flex-col gap-4 p-5">
+      <div class="relative min-h-0 flex-1 overflow-hidden rounded-2xl bg-black/40">
+        <video id="scan-video" class="mirror absolute inset-0 h-full w-full object-cover" autoplay playsinline muted></video>
+        <canvas id="scan-canvas" class="mirror absolute inset-0 h-full w-full object-cover"></canvas>
+      </div>
+      <div class="h-2 overflow-hidden rounded-full bg-white/15"><div id="scan-bar" class="h-full w-0 bg-sun"></div></div>
+      <div class="min-h-[5.5rem] text-center" aria-live="polite">
+        <p id="scan-text" class="text-xl font-bold"></p>
+        <p id="scan-hint" class="mt-1 text-sm text-white/75"></p>
+      </div>
+      <button type="button" id="scan-retry" class="btn hidden bg-sun text-ink hover:bg-white"></button>
+    </div>
+  </div>
+
+  <div id="toast" class="pointer-events-none fixed inset-x-0 top-4 z-50 flex flex-col items-center gap-2 px-4" popover="manual" role="status" aria-live="polite" style="background:none;border:0;margin:0;width:100%;overflow:visible"></div>
+
+  <noscript>Aplikasi ini membutuhkan JavaScript.</noscript>
+  <script src="https://cdn.jsdelivr.net/npm/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/dist/face-api.js" defer></script>
+  <script src="js/config.js" defer></script>
+  <script src="js/app.js" defer></script>
+</body>
+</html>
