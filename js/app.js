@@ -27,7 +27,7 @@ function toast(pesan, jenis = 'ok') {
 
 const WARNA = {
   'Tepat Waktu': 'bg-emerald-100 text-emerald-800', Terlambat: 'bg-amber-100 text-amber-900', 'Pulang Cepat': 'bg-orange-100 text-orange-900',
-  'Lupa Absen': 'bg-sky-100 text-sky-900', Pending: 'bg-amber-100 text-amber-900', Disetujui: 'bg-emerald-100 text-emerald-800', Ditolak: 'bg-red-100 text-red-800'
+  'Lupa Absen': 'bg-sky-100 text-sky-900', 'Tidak Hadir': 'bg-red-100 text-red-800', Pending: 'bg-amber-100 text-amber-900', Disetujui: 'bg-emerald-100 text-emerald-800', Ditolak: 'bg-red-100 text-red-800'
 };
 const chip = (s) => `<span class="chip ${WARNA[s] || 'bg-slate-200 text-slate-800'}">${esc(s)}</span>`;
 const kosong = (teks) => `<p class="px-5 py-8 text-center text-sm text-soft">${esc(teks)}</p>`;
@@ -627,14 +627,14 @@ const daftarStatus = (data, teks) => `<section class="panel"><h2 class="border-b
 
 function htmlBeranda(d) {
   const a = d.absen;
-  const status = a?.jam_pulang ? 'Sudah pulang' : a?.jam_masuk ? 'Sudah masuk' : d.hari.kerja ? 'Belum absen' : 'Tidak ada jadwal';
+  const status = a?.jam_pulang ? 'Sudah pulang' : a?.jam_masuk ? 'Sudah masuk' : d.tidak_hadir ? 'Tidak Hadir' : d.hari.kerja ? 'Belum absen' : 'Tidak ada jadwal';
   const slot = (label, jam) => `<div class="px-4 py-3"><p class="text-xs font-medium text-soft">${label}</p><p class="text-2xl font-extrabold tabular-nums ${jam ? '' : 'text-line'}">${esc(jam || '--:--')}</p></div>`;
   const r = d.rekap;
   const angka = (n, t) => `<div><p class="text-2xl font-extrabold tabular-nums">${n}</p><p class="text-xs text-soft">${t}</p></div>`;
   return `<section class="overflow-hidden rounded-2xl border border-line bg-white shadow-sm">
       <div class="p-5"><div class="flex items-start justify-between gap-3"><p class="text-sm font-medium">${tglPanjang(d.waktu.tanggal)}</p>${chip(status)}</div>
         <p id="jam" class="mt-2 text-5xl font-extrabold tabular-nums tracking-tight" aria-label="Jam sekarang">--:--:--</p>
-        <p class="mt-2 text-sm text-soft">${d.hari.kerja ? `Jadwal ${esc(d.hari.jam_masuk)} sampai ${esc(d.hari.jam_pulang)}, toleransi ${d.hari.toleransi_menit} menit`
+        <p class="mt-2 text-sm text-soft">${d.hari.kerja ? `Jadwal ${esc(d.hari.jam_masuk)} sampai ${esc(d.hari.jam_pulang)}, toleransi ${d.hari.toleransi_menit} menit. Absen masuk ditutup ${esc(d.hari.batas_akhir_masuk)}, absen pulang ditutup ${esc(d.hari.batas_akhir_pulang)}.`
           : d.hari.libur ? 'Libur: ' + esc(d.hari.libur) : 'Hari ini bukan hari kerja.'}</p></div>
       <div class="perforated h-2.5"></div>
       <div class="grid grid-cols-2 divide-x divide-line border-b border-line">${slot('Masuk', a?.jam_masuk)}${slot('Pulang', a?.jam_pulang)}</div>
@@ -648,7 +648,7 @@ function htmlBeranda(d) {
     <section class="panel p-5"><div class="flex items-center justify-between gap-3"><h2 class="font-bold">${esc(d.lokasi.office_name)}</h2>
       <button class="btn-line btn-sm" data-act="cekLokasi">${icon('locate-fixed', '!h-4 !w-4')} Perbarui</button></div><div id="geo" class="mt-3" aria-live="polite"></div></section>
     <section class="panel p-5"><h2 class="font-bold">Rekap bulan ini</h2><div class="mt-3 grid grid-cols-4 gap-2">
-      ${angka(r.hadir, 'Hadir')}${angka(r.terlambat, 'Terlambat')}${angka(r.izin, 'Izin')}${angka(r.alpa, 'Alpa')}</div>
+      ${angka(r.hadir, 'Hadir')}${angka(r.terlambat, 'Terlambat')}${angka(r.izin, 'Izin')}${angka(r.tidak_hadir, 'Tidak hadir')}</div>
       ${r.menit_terlambat ? `<p class="mt-3 text-sm text-soft">Total terlambat ${r.menit_terlambat} menit.</p>` : ''}</section>`;
 }
 
@@ -695,14 +695,14 @@ Object.assign(HALAMAN, {
     const totalPending = d.pending.lupa + d.pending.izin;
     isiTab('ringkasan', el, judul(tglPanjang(d.tanggal)) + `
       ${!d.hari.kerja ? `<p class="panel mb-4 px-5 py-3 text-sm">${d.hari.libur ? 'Libur: ' + esc(d.hari.libur) : 'Hari ini bukan hari kerja.'}</p>` : ''}
-      <section class="panel grid grid-cols-2 md:grid-cols-4 md:divide-x md:divide-line">${kotak(`${d.hadir}<span class="text-lg text-soft">/${d.pegawai}</span>`, 'Pegawai hadir')}${kotak(d.terlambat, 'Terlambat')}${kotak(d.izin, 'Izin, sakit, cuti')}${kotak(d.belum.length, 'Belum absen')}</section>
+      <section class="panel grid grid-cols-2 md:grid-cols-4 md:divide-x md:divide-line">${kotak(`${d.hadir}<span class="text-lg text-soft">/${d.pegawai}</span>`, 'Pegawai hadir')}${kotak(d.terlambat, 'Terlambat')}${kotak(d.izin, 'Izin, sakit, cuti')}${kotak(d.belum.length, d.masuk_ditutup ? 'Tidak hadir' : 'Belum absen')}</section>
       ${totalPending || d.tanpa_wajah ? `<div class="mt-4 flex flex-wrap gap-2">
         ${totalPending ? `<button class="btn-main" data-act="tab" data-id="persetujuan">${totalPending} pengajuan menunggu persetujuan</button>` : ''}
         ${d.tanpa_wajah ? `<button class="btn-line" data-act="tab" data-id="pegawai">${d.tanpa_wajah} pegawai belum mendaftarkan wajah</button>` : ''}</div>` : ''}
       <div class="mt-6 grid gap-6 xl:grid-cols-[1fr_18rem]">
         <section class="panel min-w-0 overflow-x-auto"><h2 class="border-b border-line px-5 py-3 font-bold">Absensi hari ini</h2>${d.absensi.length ? `<table class="tbl"><thead><tr><th>Nama</th><th>Masuk</th><th>Pulang</th><th>Status</th></tr></thead><tbody>
           ${d.absensi.map((a) => `<tr><td class="font-semibold">${esc(a.nama)}</td><td class="tabular-nums">${esc(a.jam_masuk || '-')}</td><td class="tabular-nums">${esc(a.jam_pulang || '-')}</td><td>${chip(a.status)}</td></tr>`).join('')}</tbody></table>` : kosong('Belum ada yang absen hari ini.')}</section>
-        <section class="panel self-start"><h2 class="border-b border-line px-5 py-3 font-bold">Belum absen</h2>${d.belum.length && d.hari.kerja ? `<ul class="max-h-96 overflow-y-auto px-5 py-3 text-sm">${d.belum.map((n) => `<li class="py-1.5">${esc(n)}</li>`).join('')}</ul>` : kosong(d.hari.kerja ? 'Semua pegawai sudah tercatat.' : 'Tidak ada jadwal hari ini.')}</section>
+        <section class="panel self-start"><h2 class="border-b border-line px-5 py-3 font-bold">${d.masuk_ditutup ? 'Tidak hadir' : 'Belum absen'}</h2>${d.belum.length && d.hari.kerja ? `<ul class="max-h-96 overflow-y-auto px-5 py-3 text-sm">${d.belum.map((n) => `<li class="py-1.5">${esc(n)}</li>`).join('')}</ul>` : kosong(d.hari.kerja ? 'Semua pegawai sudah tercatat.' : 'Tidak ada jadwal hari ini.')}</section>
       </div>`);
   },
 
@@ -742,7 +742,7 @@ Object.assign(HALAMAN, {
         <div><label class="label" for="r-dari">Dari</label><input type="date" class="field" id="r-dari" name="dari" value="${hari.slice(0, 8)}01" required></div>
         <div><label class="label" for="r-sampai">Sampai</label><input type="date" class="field" id="r-sampai" name="sampai" value="${hari}" required></div>
         <div><label class="label" for="r-user">Pegawai</label><select class="field" id="r-user" name="user_id"><option value="">Semua pegawai</option>${state.pegawai.map((p) => `<option value="${esc(p.id)}">${esc(p.nama)}</option>`).join('')}</select></div>
-        <div><label class="label" for="r-status">Status</label><select class="field" id="r-status" name="status"><option value="">Semua status</option>${['Tepat Waktu', 'Terlambat', 'Pulang Cepat', 'Lupa Absen', 'Izin', 'Sakit', 'Cuti'].map((s) => `<option>${s}</option>`).join('')}</select></div>
+        <div><label class="label" for="r-status">Status</label><select class="field" id="r-status" name="status"><option value="">Semua status</option>${['Tepat Waktu', 'Terlambat', 'Pulang Cepat', 'Lupa Absen', 'Tidak Hadir', 'Izin', 'Sakit', 'Cuti'].map((s) => `<option>${s}</option>`).join('')}</select></div>
         <button class="btn-main">Tampilkan</button></form>
       <section id="hasil-laporan" class="panel overflow-x-auto"></section>`);
     if (state.tab === 'laporan') await FORM.laporan(Object.fromEntries(new FormData($('[data-form="laporan"]'))));
@@ -767,13 +767,15 @@ Object.assign(HALAMAN, {
     const { jadwal } = await api('konfigurasi');
     const senin = (j) => (Number(j.hari_index) + 6) % 7; // Senin tampil pertama
     const urut = [...jadwal].sort((a, b) => senin(a) - senin(b));
-    isiTab('jadwal', el, judul('Jadwal Kerja') + `<form data-form="jadwal" class="panel max-w-4xl"><div class="overflow-x-auto"><table class="tbl"><thead><tr><th>Hari</th><th>Hari kerja</th><th>Jam masuk</th><th>Toleransi (menit)</th><th>Jam pulang</th></tr></thead><tbody>
+    isiTab('jadwal', el, judul('Jadwal Kerja') + `<form data-form="jadwal" class="panel max-w-6xl"><div class="overflow-x-auto"><table class="tbl"><thead><tr><th>Hari</th><th>Hari kerja</th><th>Jam masuk</th><th>Toleransi (menit)</th><th>Batas akhir masuk</th><th>Jam pulang</th><th>Batas akhir pulang</th></tr></thead><tbody>
       ${urut.map((j) => `<tr data-hari="${esc(j.hari_index)}"><td class="font-semibold">${esc(j.nama_hari)}</td>
         <td><input type="checkbox" class="h-5 w-5 accent-pine" data-k="is_hari_kerja" aria-label="${esc(j.nama_hari)} hari kerja" ${j.is_hari_kerja ? 'checked' : ''}></td>
         <td><input type="time" class="field w-32" data-k="jam_masuk" aria-label="Jam masuk ${esc(j.nama_hari)}" value="${esc(j.jam_masuk)}" required></td>
         <td><input type="number" class="field w-24" data-k="toleransi_menit" aria-label="Toleransi ${esc(j.nama_hari)}" min="0" max="240" value="${esc(j.toleransi_menit)}" required></td>
-        <td><input type="time" class="field w-32" data-k="jam_pulang" aria-label="Jam pulang ${esc(j.nama_hari)}" value="${esc(j.jam_pulang)}" required></td></tr>`).join('')}
-      </tbody></table></div><div class="border-t border-line p-4"><button class="btn-main">Simpan Jadwal</button></div></form>`);
+        <td><input type="time" class="field w-32" data-k="batas_akhir_masuk" aria-label="Batas akhir masuk ${esc(j.nama_hari)}" value="${esc(j.batas_akhir_masuk)}" required></td>
+        <td><input type="time" class="field w-32" data-k="jam_pulang" aria-label="Jam pulang ${esc(j.nama_hari)}" value="${esc(j.jam_pulang)}" required></td>
+        <td><input type="time" class="field w-32" data-k="batas_akhir_pulang" aria-label="Batas akhir pulang ${esc(j.nama_hari)}" value="${esc(j.batas_akhir_pulang)}" required></td></tr>`).join('')}
+      </tbody></table></div><div class="space-y-4 border-t border-line p-4"><p class="max-w-3xl text-sm text-soft">Lewat jam masuk + toleransi tercatat Terlambat. Lewat batas akhir masuk tanpa absen tercatat Tidak Hadir. Lewat batas akhir pulang, absen pulang ditutup.</p><button class="btn-main">Simpan Jadwal</button></div></form>`);
   },
 
   async libur(el) {
@@ -791,7 +793,7 @@ function tampilLaporan() {
   const foto = (url, t) => url ? `<button class="btn-line btn-sm" data-act="lihatFile" data-url="${esc(url)}">${t}</button>` : '';
   isi($('#hasil-laporan'), data.length ? `<table class="tbl"><thead><tr><th>Tanggal</th><th>Nama</th><th>Masuk</th><th>Pulang</th><th>Status</th><th>Terlambat</th><th>Sumber</th><th>Liveness</th><th>Jarak</th><th>Bukti foto</th></tr></thead><tbody>
     ${data.map((a) => `<tr><td class="whitespace-nowrap">${tglPendek(a.tanggal)}</td><td class="font-semibold">${esc(a.nama)}</td><td class="tabular-nums">${esc(a.jam_masuk || '-')}</td><td class="tabular-nums">${esc(a.jam_pulang || '-')}</td>
-      <td>${chip(a.status)}</td><td class="whitespace-nowrap tabular-nums">${Number(a.menit_terlambat) > 0 ? esc(a.menit_terlambat) + ' menit' : '-'}</td><td class="whitespace-nowrap">${{ scan: 'Scan wajah', lupa_absen: 'Lupa absen', izin: 'Pengajuan' }[a.sumber] || esc(a.sumber)}</td>
+      <td>${chip(a.status)}</td><td class="whitespace-nowrap tabular-nums">${Number(a.menit_terlambat) > 0 ? esc(a.menit_terlambat) + ' menit' : '-'}</td><td class="whitespace-nowrap">${{ scan: 'Scan wajah', lupa_absen: 'Lupa absen', izin: 'Pengajuan', sistem: 'Otomatis' }[a.sumber] || esc(a.sumber)}</td>
       <td class="min-w-[12rem] text-xs">${esc(a.liveness_method || '-')}</td><td class="whitespace-nowrap tabular-nums">${a.jarak_meter !== '' ? esc(a.jarak_meter) + ' m' : '-'}</td>
       <td><div class="flex gap-2">${foto(a.foto_masuk_url, 'Masuk')}${foto(a.foto_pulang_url, 'Pulang') || (a.foto_masuk_url ? '' : '-')}</div></td></tr>`).join('')}</tbody></table>`
     : kosong('Tidak ada data untuk filter ini.'));
@@ -921,13 +923,14 @@ const AKSI = {
   },
 
   formPegawai(d) {
-    const p = state.pegawai.find((x) => x.id === d.id) || { id: '', nama: '', nip_username: '', jabatan: '', role: 'user' };
+    const p = state.pegawai.find((x) => x.id === d.id) || { id: '', nama: '', nip_username: '', jabatan: '', role: 'user', tgl_mulai: hariIniLokal() };
     bukaModal(p.id ? 'Edit pegawai' : 'Tambah pegawai', `<form data-form="pegawai" class="space-y-4" autocomplete="off"><input type="hidden" name="id" value="${esc(p.id)}">
       <div><label class="label" for="g-nama">Nama lengkap</label><input class="field" id="g-nama" name="nama" value="${esc(p.nama)}" maxlength="100" required></div>
       <div class="grid gap-4 sm:grid-cols-2"><div><label class="label" for="g-nip">NIP / Username</label><input class="field" id="g-nip" name="nip_username" value="${esc(p.nip_username)}" maxlength="60" pattern="\\S+" title="Tanpa spasi" required></div>
         <div><label class="label" for="g-jab">Jabatan</label><input class="field" id="g-jab" name="jabatan" value="${esc(p.jabatan)}" maxlength="100"></div></div>
       <div class="grid gap-4 sm:grid-cols-2"><div><label class="label" for="g-role">Role</label><select class="field" id="g-role" name="role"><option value="user">Pegawai</option><option value="admin" ${p.role === 'admin' ? 'selected' : ''}>Admin</option></select></div>
         <div><label class="label" for="g-pass">${p.id ? 'Password baru (opsional)' : 'Password'}</label><input class="field" id="g-pass" name="password" type="password" minlength="6" autocomplete="new-password" ${p.id ? '' : 'required'}></div></div>
+      <div><label class="label" for="g-mulai">Mulai wajib absen</label><input class="field" id="g-mulai" name="tgl_mulai" type="date" value="${esc(p.tgl_mulai)}" required><p class="mt-1 text-xs text-soft">Tidak Hadir dihitung sejak tanggal ini.</p></div>
       <button class="btn-main w-full">Simpan</button></form>`);
   },
 
