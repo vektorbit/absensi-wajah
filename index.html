@@ -67,22 +67,25 @@
 
   <!-- Layar scan wajah -->
   <div id="scanner" class="fixed inset-0 z-40 hidden flex-col bg-ink text-white" role="dialog" aria-modal="true" aria-labelledby="scan-title">
+    <!-- Tinggi bagian selain kamera dibuat tetap agar kamera tidak bergeser saat pesan atau tombol berubah -->
+    <div class="flex h-svh flex-col">
     <div class="mx-auto flex w-full max-w-md items-center justify-between px-5 py-4">
       <h2 id="scan-title" class="text-lg font-bold"></h2>
       <button type="button" data-act="batalScan" class="rounded p-2 hover:bg-white/10" aria-label="Batalkan scan"><i data-lucide="x" class="icon"></i></button>
     </div>
-    <ol id="scan-steps" class="mx-auto grid w-full max-w-md grid-cols-3 gap-2 px-5 text-xs font-semibold"></ol>
+    <ol id="scan-steps" class="mx-auto grid h-8 w-full max-w-md shrink-0 grid-cols-3 gap-2 px-5 text-xs font-semibold"></ol>
     <div class="mx-auto flex min-h-0 w-full max-w-md flex-1 flex-col gap-4 p-5">
       <div class="relative min-h-0 flex-1 overflow-hidden rounded-2xl bg-black/40">
         <video id="scan-video" class="mirror absolute inset-0 h-full w-full object-cover" autoplay playsinline muted></video>
         <canvas id="scan-canvas" class="mirror absolute inset-0 h-full w-full object-cover"></canvas>
+        <button type="button" id="scan-retry" class="btn absolute inset-x-4 bottom-4 hidden bg-sun text-ink hover:bg-white"></button>
       </div>
-      <div class="h-2 overflow-hidden rounded-full bg-white/15"><div id="scan-bar" class="h-full w-0 bg-sun"></div></div>
-      <div class="min-h-[5.5rem] text-center" aria-live="polite">
+      <div class="h-2 shrink-0 overflow-hidden rounded-full bg-white/15"><div id="scan-bar" class="h-full w-0 bg-sun"></div></div>
+      <div class="h-32 shrink-0 overflow-y-auto text-center" aria-live="polite">
         <p id="scan-text" class="text-xl font-bold"></p>
         <p id="scan-hint" class="mt-1 text-sm text-white/75"></p>
       </div>
-      <button type="button" id="scan-retry" class="btn hidden bg-sun text-ink hover:bg-white"></button>
+    </div>
     </div>
   </div>
 
@@ -92,7 +95,7 @@
   <script src="https://cdn.jsdelivr.net/npm/lucide@0.460.0/dist/umd/lucide.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/dist/face-api.js" defer></script>
   <!-- Naikkan angka ?v= setiap kali js diubah, agar browser tidak memakai versi lama dari cache -->
-  <script src="js/config.js?v=4" defer></script>
-  <script src="js/app.js?v=4" defer></script>
+  <script src="js/config.js?v=5" defer></script>
+  <script src="js/app.js?v=5" defer></script>
 </body>
 </html>

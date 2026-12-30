@@ -5,7 +5,7 @@ const CONFIG = {
 
   // Liveness (anti-foto)
   ENABLE_LIVENESS: true,
-  LIVENESS_TIMEOUT_SEC: 10,     // Batas waktu per tantangan
+  LIVENESS_TIMEOUT_SEC: 15,     // Batas waktu per tantangan
   EAR_BLINK_THRESHOLD: 0.24,    // Mata dianggap tertutup di bawah nilai ini. Naikkan jika kedipan sulit terbaca.
   NOD_THRESHOLD: 0.08,          // Turunkan jika anggukan sulit terbaca
   TURN_THRESHOLD: 0.15,         // Turunkan jika tengokan sulit terbaca
@@ -20,5 +20,6 @@ const CONFIG = {
   // Pemisah kolom CSV: ';' untuk Excel berbahasa Indonesia, ',' untuk Excel berbahasa Inggris
   CSV_DELIMITER: ';',
 
+  MODEL_TIMEOUT_SEC: 120,       // Batas waktu unduh model wajah
   MODEL_URL: 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/model/'
 };

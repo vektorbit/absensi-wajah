@@ -121,18 +121,46 @@ function hitungGeo(pos, lokasi) {
 const pesanLuar = (geo, lok) => `Di luar jangkauan. Jarak Anda saat ini: ${jarakTeks(geo.jarak)} dari batas maksimal ${lok.office_radius_meter} meter.`;
 
 // ===================== WAJAH & LIVENESS =====================
-let janjiModel = null;
+let janjiUnduh = null, janjiModel = null;
+
+/** Mengunduh model (sekitar 7 MB, lalu tersimpan di cache browser). */
+function unduhModel() {
+  janjiUnduh ??= (async () => {
+    if (!window.faceapi) throw new Error('Pustaka pengenalan wajah gagal dimuat. Periksa koneksi internet, lalu tekan Sync.');
+    let jam;
+    const batas = new Promise((_, gagal) => { jam = setTimeout(() => gagal(new Error('Unduhan data pengenalan wajah terlalu lama. Pindah ke sinyal atau Wi-Fi yang lebih kuat, lalu coba lagi.')), CONFIG.MODEL_TIMEOUT_SEC * 1000); });
+    const muat = Promise.all(['tinyFaceDetector', 'faceLandmark68Net', 'faceRecognitionNet'].map((n) => faceapi.nets[n].loadFromUri(CONFIG.MODEL_URL)))
+      .catch(() => { throw new Error('Data pengenalan wajah gagal diunduh. Periksa koneksi internet, lalu coba lagi.'); });
+    try { await Promise.race([muat, batas]); } finally { clearTimeout(jam); }
+  })().catch((e) => { janjiUnduh = null; throw e; });
+  return janjiUnduh;
+}
+
+/**
+ * Mengunduh model lalu menjalankannya sekali pada gambar kosong. Pemakaian pertama jauh lebih lambat karena GPU
+ * harus disiapkan; dengan ini jeda itu tidak terjadi di tengah scan dan tidak memotong batas waktunya.
+ */
 function muatModel() {
   janjiModel ??= (async () => {
-    if (!window.faceapi) throw new Error('Pustaka pengenalan wajah gagal dimuat. Periksa koneksi internet.');
-    await Promise.all(['tinyFaceDetector', 'faceLandmark68Net', 'faceRecognitionNet'].map((n) => faceapi.nets[n].loadFromUri(CONFIG.MODEL_URL)));
+    await unduhModel();
+    const kanvas = (w, h) => { const c = Object.assign(document.createElement('canvas'), { width: w, height: h }); c.getContext('2d').fillRect(0, 0, w, h); return c; };
+    const langkah = [
+      () => deteksiWajah(kanvas(480, 640)),
+      () => faceapi.nets.faceLandmark68Net.detectLandmarks(kanvas(150, 150)),
+      () => faceapi.nets.faceRecognitionNet.computeFaceDescriptor(kanvas(150, 150))
+    ];
+    for (const jalan of langkah) {
+      await Promise.resolve(jalan()).catch(() => {});
+      await tunggu(30); // Beri kesempatan layar merespons
+    }
   })().catch((e) => { janjiModel = null; throw e; });
   return janjiModel;
 }
 
 const opsiDeteksi = (ukuran) => new faceapi.TinyFaceDetectorOptions({ inputSize: ukuran, scoreThreshold: 0.5 });
-const deteksiLengkap = (sumber, ukuran = 320) => faceapi.detectAllFaces(sumber, opsiDeteksi(ukuran)).withFaceLandmarks().withFaceDescriptors();
-const deteksiCepat = (sumber) => faceapi.detectAllFaces(sumber, opsiDeteksi(224)).withFaceLandmarks();
+const deteksiWajah = (sumber) => faceapi.detectAllFaces(sumber, opsiDeteksi(224));
+const deteksiLengkap = (sumber, ukuran = 224) => faceapi.detectAllFaces(sumber, opsiDeteksi(ukuran)).withFaceLandmarks().withFaceDescriptors();
+const deteksiCepat = (sumber) => deteksiWajah(sumber).withFaceLandmarks();
 const jarakWajah = (a, b) => Math.sqrt(a.reduce((s, x, i) => s + (x - b[i]) ** 2, 0));
 
 const titik = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -210,6 +238,9 @@ function pilihTantangan() {
 }
 
 async function bukaKamera(video) {
+  // Kamera yang masih menyala dipakai lagi supaya gambar tidak berpindah atau berkedip saat mencoba ulang.
+  if (video.srcObject?.getVideoTracks().some((t) => t.readyState === 'live')) { await video.play(); return video.srcObject; }
+  matikanKamera(video);
   if (!navigator.mediaDevices?.getUserMedia) throw new Error('Kamera tidak tersedia. Buka aplikasi lewat HTTPS dengan browser terbaru.');
   let stream;
   try {
@@ -275,21 +306,28 @@ function tungguTombol(s, label) {
 const pesanJumlah = (n) => n === 0 ? ['Wajah belum terlihat', 'Posisikan wajah di tengah dan cari tempat yang terang.']
   : ['Terdeteksi lebih dari 1 wajah', 'Pastikan hanya Anda yang terlihat di kamera.'];
 
+const lurus = (h) => Math.abs(ukurWajah(h.landmarks.positions).yaw - 0.5) <= 0.12;
+
 /** Menunggu satu wajah menghadap kamera yang cocok dengan data terdaftar. */
 async function cariWajahCocok(s, detik, judul) {
   const akhir = performance.now() + detik * 1000;
   let sebab = 'Wajah tidak terlihat jelas.';
   while (performance.now() < akhir) {
-    const hasil = await deteksiLengkap($('#scan-video'));
+    // Pengenalan wajah (langkah terberat) hanya dijalankan saat ada tepat satu wajah yang menghadap lurus.
+    let hasil = await deteksiCepat($('#scan-video'));
     cekBatal(s);
+    if (hasil.length === 1 && lurus(hasil[0])) {
+      hasil = await deteksiLengkap($('#scan-video'));
+      cekBatal(s);
+    }
     let cocok = false;
     if (hasil.length !== 1) {
       layar.teks(...pesanJumlah(hasil.length));
     } else {
-      const u = ukurWajah(hasil[0].landmarks.positions);
-      const jarak = s.acuanWajah ? jarakWajah([...hasil[0].descriptor], s.acuanWajah) : 0; // Tanpa acuan: pendaftaran baru
-      cocok = jarak <= CONFIG.FACE_MATCH_THRESHOLD;
-      if (Math.abs(u.yaw - 0.5) > 0.12) { layar.teks('Lihat lurus ke kamera'); cocok = false; }
+      const d = hasil[0].descriptor;
+      const jarak = s.acuanWajah && d ? jarakWajah([...d], s.acuanWajah) : 0; // Tanpa acuan: pendaftaran baru
+      cocok = !!d && jarak <= CONFIG.FACE_MATCH_THRESHOLD;
+      if (!d || !lurus(hasil[0])) { sebab = 'Wajah belum menghadap lurus ke kamera.'; layar.teks('Lihat lurus ke kamera', 'Pegang HP sejajar dengan wajah.'); cocok = false; }
       else if (!cocok) { sebab = s.pesanBeda; layar.teks('Wajah belum cocok', 'Lepas masker atau kacamata gelap, lalu lihat lurus ke kamera.'); }
       else layar.teks(judul);
     }
@@ -349,10 +387,20 @@ async function jalankanLiveness(s) {
 }
 
 async function siapkanKamera(s) {
-  layar.teks('Menyiapkan kamera', 'Pemuatan pertama bisa memakan waktu lebih lama.');
   const video = $('#scan-video');
-  matikanKamera(video);
-  await Promise.all([muatModel(), bukaKamera(video)]);
+  layar.teks('Menyiapkan kamera', 'Izinkan akses kamera jika diminta.');
+  const model = unduhModel();
+  model.catch(() => {}); // Kegagalannya ditangani di bawah, setelah kamera terbuka
+  await bukaKamera(video);
+  if (s.batal && !scan) matikanKamera(video);
+  cekBatal(s);
+  layar.teks('Mengunduh data pengenalan wajah', 'Sekitar 7 MB, hanya pada pemakaian pertama.');
+  await model;
+  cekBatal(s);
+  layar.teks('Menyiapkan pengenalan wajah', 'Gambar bisa berhenti beberapa detik. Mohon tunggu.');
+  await tunggu(50); // Pesan tampil dulu sebelum GPU bekerja
+  await muatModel();
+  await deteksiCepat(video);
   if (s.batal && !scan) matikanKamera(video);
   cekBatal(s);
   return video;
@@ -454,7 +502,6 @@ async function mulaiScan(judulScan, proses, pesanSukses, pesanGagal) {
       } catch (e) {
         if (e instanceof ScanBatal || s.batal || !state.sesi) break;
         s.mengirim = false;
-        matikanKamera($('#scan-video'));
         layar.bar(0);
         layar.teks(pesanGagal, e.message);
         await tungguTombol(s, 'Coba Lagi');
@@ -484,6 +531,7 @@ function batalScan() {
 
 // ===================== TAMPILAN: LOGIN & KERANGKA =====================
 function tampilLogin() {
+  unduhModel().catch(() => {}); // Diunduh selagi pengguna mengisi password
   isi($('#app'), `<main class="grid min-h-screen place-items-center p-5">
     <div class="w-full max-w-sm">
       <div class="mb-8 flex items-center gap-3">
