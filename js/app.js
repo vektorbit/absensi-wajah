@@ -31,6 +31,8 @@ const WARNA = {
 };
 const HARI = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
 const URUT_HARI = [1, 2, 3, 4, 5, 6, 0]; // Senin tampil pertama
+const namaBulan = (b) => new Date(b + '-01T00:00:00Z').toLocaleDateString('id-ID', { timeZone: 'UTC', month: 'long', year: 'numeric' });
+const geserBulan = (b, n) => { const d = new Date(b + '-01T00:00:00Z'); d.setUTCMonth(d.getUTCMonth() + n); return d.toISOString().slice(0, 7); };
 const hariMengajar = (hari) => URUT_HARI.filter((i) => hari[i]);
 const chip = (s) => `<span class="chip ${WARNA[s] || 'bg-slate-200 text-slate-800'}">${esc(s)}</span>`;
 const kosong = (teks) => `<p class="px-5 py-8 text-center text-sm text-soft">${esc(teks)}</p>`;
@@ -811,7 +813,7 @@ function htmlBeranda(d) {
       </div></section>
     <section class="panel p-5"><div class="flex items-center justify-between gap-3"><h2 class="font-bold">${esc(d.lokasi.office_name)}</h2>
       <button class="btn-line btn-sm" data-act="cekLokasi">${icon('locate-fixed', '!h-4 !w-4')} Perbarui</button></div><div id="geo" class="mt-3" aria-live="polite"></div></section>
-    ${d.jadwal_mengajar ? `<section class="panel p-5"><h2 class="font-bold">Jadwal mengajar Anda</h2><ul class="mt-3 space-y-1.5 text-sm">
+    ${d.jadwal_mengajar ? `<section class="panel p-5"><h2 class="font-bold">Jadwal mengajar ${namaBulan(d.waktu.tanggal.slice(0, 7))}</h2><ul class="mt-3 space-y-1.5 text-sm">
       ${hariMengajar(d.jadwal_mengajar).map((i) => `<li class="flex justify-between gap-3"><span>${HARI[i]}</span><span class="tabular-nums text-soft">${esc(d.jadwal_mengajar[i].masuk)} sampai ${esc(d.jadwal_mengajar[i].pulang)}</span></li>`).join('')}</ul></section>` : ''}
     <section class="panel p-5"><h2 class="font-bold">Rekap bulan ini</h2><div class="mt-3 grid grid-cols-4 gap-2">
       ${angka(r.hadir, 'Hadir')}${angka(r.terlambat, 'Terlambat')}${angka(r.izin, 'Izin')}${angka(r.tidak_hadir, 'Tidak hadir')}</div>
@@ -864,6 +866,8 @@ Object.assign(HALAMAN, {
       ${!d.hari.kerja ? `<p class="panel mb-4 px-5 py-3 text-sm">${d.hari.libur ? 'Libur: ' + esc(d.hari.libur) : 'Hari ini bukan hari kerja umum.'}</p>` : ''}
       <section class="panel grid grid-cols-2 md:grid-cols-5 md:divide-x md:divide-line">${kotak(`${d.hadir}<span class="text-lg text-soft">/${d.pegawai}</span>`, 'Pegawai hadir')}${kotak(d.terlambat, 'Terlambat')}${kotak(d.izin, 'Izin, sakit, cuti')}${kotak(d.belum.length, 'Belum absen')}${kotak(d.tidak_hadir.length, 'Tidak hadir')}</section>
       ${d.tanpa_jadwal && !d.hari.libur ? `<p class="mt-3 text-sm text-soft">${d.tanpa_jadwal} pegawai tidak memiliki jadwal hari ini.</p>` : ''}
+      ${d.jadwal_belum?.pegawai || d.jadwal_belum?.umum ? `<div class="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-amber-50 px-5 py-4 text-sm text-amber-900"><p>Jadwal ${namaBulan(d.jadwal_belum.bulan)} belum lengkap${d.jadwal_belum.pegawai ? `: ${d.jadwal_belum.pegawai} pegawai belum diatur` : ''}. Sementara memakai jadwal sebelumnya.</p>
+        <button class="btn-main btn-sm" data-act="bukaJadwal" data-bulan="${d.jadwal_belum.bulan}">Atur Jadwal</button></div>` : ''}
       ${totalPending || d.tanpa_wajah ? `<div class="mt-4 flex flex-wrap gap-2">
         ${totalPending ? `<button class="btn-main" data-act="tab" data-id="persetujuan">${totalPending} pengajuan menunggu persetujuan</button>` : ''}
         ${d.tanpa_wajah ? `<button class="btn-line" data-act="tab" data-id="pegawai">${d.tanpa_wajah} pegawai belum mendaftarkan wajah</button>` : ''}</div>` : ''}
@@ -932,18 +936,34 @@ Object.assign(HALAMAN, {
   },
 
   async jadwal(el) {
-    const { jadwal } = await api('konfigurasi');
-    const senin = (j) => (Number(j.hari_index) + 6) % 7; // Senin tampil pertama
-    const urut = [...jadwal].sort((a, b) => senin(a) - senin(b));
-    isiTab('jadwal', el, judul('Jadwal Kerja') + `<form data-form="jadwal" class="panel max-w-6xl"><div class="overflow-x-auto"><table class="tbl"><thead><tr><th>Hari</th><th>Hari kerja</th><th>Jam masuk</th><th>Toleransi (menit)</th><th>Batas akhir masuk</th><th>Jam pulang</th><th>Batas akhir pulang</th></tr></thead><tbody>
-      ${urut.map((j) => `<tr data-hari="${esc(j.hari_index)}"><td class="font-semibold">${esc(j.nama_hari)}</td>
-        <td><input type="checkbox" class="h-5 w-5 accent-pine" data-k="is_hari_kerja" aria-label="${esc(j.nama_hari)} hari kerja" ${j.is_hari_kerja ? 'checked' : ''}></td>
-        <td><input type="time" class="field w-32" data-k="jam_masuk" aria-label="Jam masuk ${esc(j.nama_hari)}" value="${esc(j.jam_masuk)}" required></td>
-        <td><input type="number" class="field w-24" data-k="toleransi_menit" aria-label="Toleransi ${esc(j.nama_hari)}" min="0" max="240" value="${esc(j.toleransi_menit)}" required></td>
-        <td><input type="time" class="field w-32" data-k="batas_akhir_masuk" aria-label="Batas akhir masuk ${esc(j.nama_hari)}" value="${esc(j.batas_akhir_masuk)}" required></td>
-        <td><input type="time" class="field w-32" data-k="jam_pulang" aria-label="Jam pulang ${esc(j.nama_hari)}" value="${esc(j.jam_pulang)}" required></td>
-        <td><input type="time" class="field w-32" data-k="batas_akhir_pulang" aria-label="Batas akhir pulang ${esc(j.nama_hari)}" value="${esc(j.batas_akhir_pulang)}" required></td></tr>`).join('')}
-      </tbody></table></div><div class="space-y-4 border-t border-line p-4"><p class="max-w-3xl text-sm text-soft">Lewat jam masuk + toleransi tercatat Terlambat. Lewat batas akhir masuk tanpa absen tercatat Tidak Hadir. Lewat batas akhir pulang, absen pulang ditutup.</p><button class="btn-main">Simpan Jadwal</button></div></form>`);
+    state.bulanJadwal ??= hariIniLokal().slice(0, 7);
+    const d = state.jadwalBulan = await api('jadwalBulan', { bulan: state.bulanJadwal });
+    const nama = namaBulan(d.bulan), kunci = d.terkunci ? 'disabled' : '';
+    const status = (asal) => asal === d.bulan ? '<span class="chip bg-emerald-100 text-emerald-800">Sudah diatur</span>'
+      : `<span class="chip bg-amber-100 text-amber-900">${d.terkunci ? 'Memakai' : 'Belum, memakai'} ${asal ? namaBulan(asal) : 'jadwal awal'}</span>`;
+    const belum = d.pegawai.filter((p) => p.asal !== d.bulan).length + (d.umum.asal !== d.bulan ? 1 : 0);
+    const urut = URUT_HARI.map((i) => d.umum.hari.find((j) => Number(j.hari_index) === i));
+    isiTab('jadwal', el, judul('Jadwal Kerja', `<button class="btn-line !px-3" data-act="geserJadwal" data-n="-1" aria-label="Bulan sebelumnya">${icon('chevron-left')}</button>
+        <input type="month" id="bulan-jadwal" class="field !w-44" aria-label="Bulan jadwal" value="${d.bulan}">
+        <button class="btn-line !px-3" data-act="geserJadwal" data-n="1" aria-label="Bulan berikutnya">${icon('chevron-right')}</button>`) + `
+      ${d.terkunci ? `<p class="panel mb-5 px-5 py-4 text-sm">Jadwal ${nama} sudah lewat dan dikunci supaya laporannya tidak berubah.</p>`
+        : belum ? `<div class="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-amber-50 px-5 py-4 text-sm text-amber-900"><p class="max-w-2xl">Jadwal ${nama} belum lengkap. Yang belum diatur sementara memakai jadwal sebelumnya, jadi absen tetap berjalan.</p>
+          <button class="btn-main btn-sm" data-act="salinJadwal">Tetapkan Jadwal Sebelumnya</button></div>` : ''}
+      <section class="panel mb-6"><div class="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-3"><h2 class="font-bold">Penugasan pegawai dan guru, ${nama}</h2>
+        ${d.terkunci ? '' : '<button class="btn-line btn-sm" id="atur-dipilih" data-act="aturJadwal" disabled>Atur yang Dipilih</button>'}</div>
+        ${d.pegawai.length ? `<div class="overflow-x-auto"><table class="tbl"><thead><tr>${d.terkunci ? '' : '<th><input type="checkbox" id="pilih-semua" class="h-5 w-5 accent-pine" aria-label="Pilih semua pegawai"></th>'}<th>Nama</th><th>Jadwal</th><th>Status</th><th><span class="sr-only">Aksi</span></th></tr></thead><tbody>
+        ${d.pegawai.map((p) => `<tr>${d.terkunci ? '' : `<td><input type="checkbox" class="h-5 w-5 accent-pine" data-pilih="${esc(p.id)}" aria-label="Pilih ${esc(p.nama)}"></td>`}<td><p class="font-semibold">${esc(p.nama)}</p><p class="text-xs text-soft">${esc(p.jabatan || '')}</p></td>
+          <td class="min-w-[14rem]">${p.hari ? hariMengajar(p.hari).map((i) => `<span class="mr-3 inline-block whitespace-nowrap tabular-nums">${HARI[i].slice(0, 3)} ${esc(p.hari[i].masuk)}-${esc(p.hari[i].pulang)}</span>`).join('') : 'Tetap (jadwal umum)'}</td><td>${status(p.asal)}</td>
+          <td class="text-right">${d.terkunci ? '' : `<button class="btn-line btn-sm" data-act="aturJadwal" data-id="${esc(p.id)}">Atur</button>`}</td></tr>`).join('')}</tbody></table></div>` : kosong('Belum ada pegawai aktif.')}</section>
+      <form data-form="jadwal" class="panel"><div class="flex flex-wrap items-center gap-3 border-b border-line px-5 py-3"><h2 class="font-bold">Jadwal umum, ${nama}</h2>${status(d.umum.asal)}</div>
+      <fieldset class="min-w-0" ${kunci}><div class="overflow-x-auto"><table class="tbl"><thead><tr><th>Hari</th><th>Hari kerja</th><th>Jam masuk</th><th>Toleransi (menit)</th><th>Batas akhir masuk</th><th>Jam pulang</th><th>Batas akhir pulang</th></tr></thead><tbody>
+      ${urut.map((j) => {
+        const jam = (k, t) => `<td><input type="time" class="field w-32" data-k="${k}" aria-label="${t} ${esc(j.nama_hari)}" value="${esc(j[k])}" required></td>`;
+        return `<tr data-hari="${esc(j.hari_index)}"><td class="font-semibold">${esc(j.nama_hari)}</td>
+        <td><input type="checkbox" class="h-5 w-5 accent-pine" data-k="is_hari_kerja" aria-label="${esc(j.nama_hari)} hari kerja" ${j.is_hari_kerja ? 'checked' : ''}></td>${jam('jam_masuk', 'Jam masuk')}
+        <td><input type="number" class="field w-24" data-k="toleransi_menit" aria-label="Toleransi ${esc(j.nama_hari)}" min="0" max="240" value="${esc(j.toleransi_menit)}" required></td>${jam('batas_akhir_masuk', 'Batas akhir masuk')}${jam('jam_pulang', 'Jam pulang')}${jam('batas_akhir_pulang', 'Batas akhir pulang')}</tr>`;
+      }).join('')}
+      </tbody></table></div><div class="space-y-4 border-t border-line p-4"><p class="max-w-3xl text-sm text-soft">Berlaku untuk pegawai berjadwal Tetap. Lewat jam masuk + toleransi tercatat Terlambat, lewat batas akhir masuk tanpa absen tercatat Tidak Hadir.</p>${d.terkunci ? '' : `<button class="btn-main">Simpan Jadwal Umum</button>`}</div></fieldset></form>`);
   },
 
   async libur(el) {
@@ -1041,27 +1061,22 @@ async function prosesReg(fn) {
 }
 
 // ===================== JADWAL MENGAJAR =====================
-function isianJadwal(p) {
-  const hari = p.jadwal?.hari;
-  return `<fieldset class="min-w-0 space-y-3 rounded-lg border border-line p-4" id="isian-jadwal"><legend class="px-1 text-sm font-bold">Jadwal</legend>
+function isianJadwal(hari) {
+  return `<fieldset class="min-w-0 space-y-3 rounded-lg border border-line p-4" id="isian-jadwal"><legend class="sr-only">Jadwal</legend>
     <div><label class="label" for="g-jenis">Jenis jadwal</label><select class="field" id="g-jenis" name="jenis_jadwal"><option value="tetap">Tetap, mengikuti Jadwal Kerja umum</option><option value="mengajar" ${hari ? 'selected' : ''}>Sesuai jam mengajar</option></select></div>
     <div id="g-mengajar" class="${hari ? '' : 'hidden'}"><p class="text-xs text-soft">Centang hari mengajar, lalu isi jam mulai pelajaran pertama dan jam selesai pelajaran terakhir.</p>
       ${URUT_HARI.map((i) => `<div class="mt-3 grid grid-cols-2 items-center gap-2 sm:grid-cols-[6rem_1fr_1fr]" data-mengajar="${i}"><label class="col-span-2 flex items-center gap-2 text-sm sm:col-span-1"><input type="checkbox" class="h-5 w-5 accent-pine" ${hari?.[i] ? 'checked' : ''}>${HARI[i]}</label>
-        ${['masuk', 'pulang'].map((k) => `<input type="time" class="field min-w-0 ${hari?.[i] ? '' : 'hidden'}" data-jam="${k}" aria-label="${HARI[i]}, jam ${k === 'masuk' ? 'mulai' : 'selesai'} mengajar" value="${esc(hari?.[i]?.[k] || '')}" ${hari?.[i] ? '' : 'disabled'} required>`).join('')}</div>`).join('')}</div>
-    ${p.id ? `<div><label class="label" for="g-berlaku">Jadwal ini berlaku mulai</label><input class="field" id="g-berlaku" name="berlaku" type="date" value="${esc(p.jadwal?.dari || hariIniLokal())}" required><p class="mt-1 text-xs text-soft">Laporan sebelum tanggal ini tetap memakai jadwal lama.</p></div>` : ''}</fieldset>`;
+        ${['masuk', 'pulang'].map((k) => `<input type="time" class="field min-w-0 ${hari?.[i] ? '' : 'hidden'}" data-jam="${k}" aria-label="${HARI[i]}, jam ${k === 'masuk' ? 'mulai' : 'selesai'} mengajar" value="${esc(hari?.[i]?.[k] || '')}" ${hari?.[i] ? '' : 'disabled'} required>`).join('')}</div>`).join('')}</div></fieldset>`;
 }
 
-/** Menyesuaikan isian saat jenis atau hari diubah. Jadwal yang diubah otomatis berlaku mulai hari ini. */
-function ubahIsianJadwal(el) {
-  if (el.id === 'g-berlaku') { el.dataset.dipilih = '1'; return; }
+/** Menyesuaikan isian saat jenis atau hari diubah. */
+function ubahIsianJadwal() {
   const mengajar = $('#g-jenis').value === 'mengajar';
   $('#g-mengajar').classList.toggle('hidden', !mengajar);
   $$('[data-mengajar]').forEach((b) => {
     const aktif = mengajar && $('[type="checkbox"]', b).checked;
     $$('[data-jam]', b).forEach((i) => { i.disabled = !aktif; i.classList.toggle('hidden', !aktif); });
   });
-  const berlaku = $('#g-berlaku');
-  if (berlaku && !berlaku.dataset.dipilih) berlaku.value = hariIniLokal();
 }
 
 // ===================== AKSI TOMBOL =====================
@@ -1115,6 +1130,23 @@ const AKSI = {
     $('#modal').addEventListener('close', () => URL.revokeObjectURL(url), { once: true });
   },
 
+  bukaJadwal(d) { state.bulanJadwal = d.bulan; return bukaTab('jadwal'); },
+  geserJadwal(d) { state.bulanJadwal = geserBulan(state.bulanJadwal, Number(d.n)); return bukaTab('jadwal'); },
+  async salinJadwal() {
+    const nama = namaBulan(state.bulanJadwal);
+    if (!await konfirmasi('Tetapkan jadwal sebelumnya?', `Jadwal terakhir akan ditetapkan untuk ${nama} bagi semua yang belum diatur. Yang sudah diatur tidak berubah, dan Anda tetap bisa mengubahnya nanti.`, 'Tetapkan')) return;
+    await api('salinJadwal', { bulan: state.bulanJadwal });
+    toast(`Jadwal ${nama} sudah ditetapkan.`);
+    return bukaTab('jadwal');
+  },
+  /** Satu pegawai (data-id) atau semua yang dicentang. */
+  aturJadwal(d) {
+    const ids = d.id ? [d.id] : $$('[data-pilih]:checked').map((c) => c.dataset.pilih);
+    const orang = state.jadwalBulan.pegawai.filter((p) => ids.includes(p.id));
+    bukaModal(`Jadwal ${namaBulan(state.bulanJadwal)}`, `<form data-form="jadwalPegawai" class="space-y-4"><input type="hidden" name="ids" value="${esc(ids.join(','))}">
+      <p class="text-sm"><b>${orang.length > 1 ? orang.length + ' orang: ' : ''}</b>${esc(orang.map((p) => p.nama).join(', '))}</p>${isianJadwal(orang[0].hari)}
+      <button class="btn-main w-full">Simpan Jadwal</button></form>`);
+  },
   formPegawai(d) {
     const p = state.pegawai.find((x) => x.id === d.id) || { id: '', nama: '', nip_username: '', jabatan: '', role: 'user', tgl_mulai: hariIniLokal() };
     bukaModal(p.id ? 'Edit pegawai' : 'Tambah pegawai', `<form data-form="pegawai" class="space-y-4" autocomplete="off"><input type="hidden" name="id" value="${esc(p.id)}">
@@ -1124,7 +1156,7 @@ const AKSI = {
       <div class="grid gap-4 sm:grid-cols-2"><div><label class="label" for="g-role">Role</label><select class="field" id="g-role" name="role"><option value="user">Pegawai</option><option value="admin" ${p.role === 'admin' ? 'selected' : ''}>Admin</option></select></div>
         <div><label class="label" for="g-pass">${p.id ? 'Password baru (opsional)' : 'Password'}</label><input class="field" id="g-pass" name="password" type="password" minlength="6" autocomplete="new-password" ${p.id ? '' : 'required'}></div></div>
       <div><label class="label" for="g-mulai">Mulai wajib absen</label><input class="field" id="g-mulai" name="tgl_mulai" type="date" value="${esc(p.tgl_mulai)}" required><p class="mt-1 text-xs text-soft">Tidak Hadir dihitung sejak tanggal ini.</p></div>
-      ${isianJadwal(p)}
+      <p class="text-xs text-soft">Jadwal diatur per bulan di menu Jadwal Kerja.</p>
       <button class="btn-main w-full">Simpan</button></form>`);
   },
 
@@ -1243,11 +1275,8 @@ const FORM = {
     toast(`Pengajuan ${data.kategori.toLowerCase()} terkirim.`);
     return bukaTab('izin');
   },
-  async pegawai({ jenis_jadwal: jenis, berlaku, ...d }) {
-    const hari = $$('[data-mengajar]').filter((b) => $('[type="checkbox"]', b).checked)
-      .map((b) => ({ hari_index: b.dataset.mengajar, masuk: $('[data-jam="masuk"]', b).value, pulang: $('[data-jam="pulang"]', b).value }));
-    if (jenis === 'mengajar' && !hari.length) throw new Error('Pilih minimal satu hari mengajar.');
-    await api('simpanPegawai', { ...d, jadwal: { jenis, berlaku, hari } });
+  async pegawai(d) {
+    await api('simpanPegawai', d);
     tutupModal();
     toast('Data pegawai tersimpan.');
     return bukaTab('pegawai');
@@ -1256,10 +1285,20 @@ const FORM = {
     await api('simpanLokasi', { ...d, gps_enabled: 'gps_enabled' in d });
     toast('Lokasi absen tersimpan.');
   },
+  async jadwalPegawai({ ids, jenis_jadwal: jenis }) {
+    const hari = $$('[data-mengajar]').filter((b) => $('[type="checkbox"]', b).checked)
+      .map((b) => ({ hari_index: b.dataset.mengajar, masuk: $('[data-jam="masuk"]', b).value, pulang: $('[data-jam="pulang"]', b).value }));
+    if (jenis === 'mengajar' && !hari.length) throw new Error('Pilih minimal satu hari mengajar.');
+    await api('tetapkanJadwal', { bulan: state.bulanJadwal, ids: ids.split(','), jenis, hari });
+    tutupModal();
+    toast('Jadwal tersimpan.');
+    return bukaTab('jadwal');
+  },
   async jadwal() {
     const jadwal = $$('[data-hari]').map((tr) => ({ hari_index: tr.dataset.hari, ...Object.fromEntries($$('[data-k]', tr).map((i) => [i.dataset.k, i.type === 'checkbox' ? i.checked : i.value])) }));
-    await api('simpanJadwal', { jadwal });
-    toast('Jadwal kerja tersimpan.');
+    await api('simpanJadwal', { bulan: state.bulanJadwal, jadwal });
+    toast(`Jadwal umum ${namaBulan(state.bulanJadwal)} tersimpan.`);
+    return bukaTab('jadwal');
   },
   async libur(d) {
     await api('simpanLibur', d);
@@ -1312,7 +1351,14 @@ document.addEventListener('input', (e) => {
 });
 
 document.addEventListener('change', (e) => {
-  if (e.target.closest('#isian-jadwal')) ubahIsianJadwal(e.target);
+  if (e.target.closest('#isian-jadwal')) ubahIsianJadwal();
+  if (e.target.id === 'bulan-jadwal' && e.target.value) { state.bulanJadwal = e.target.value; bukaTab('jadwal'); }
+  if (e.target.id === 'pilih-semua') $$('[data-pilih]').forEach((c) => { c.checked = e.target.checked; });
+  if (e.target.matches('#pilih-semua, [data-pilih]')) {
+    const n = $$('[data-pilih]:checked').length;
+    $('#atur-dipilih').disabled = !n;
+    $('#atur-dipilih').textContent = n ? `Atur ${n} yang Dipilih` : 'Atur yang Dipilih';
+  }
   if (e.target.id === 'bulan' && e.target.value) { state.bulan = e.target.value; bukaTab('riwayat'); }
   if (e.target.id === 'reg-file' && e.target.files[0]) {
     const file = e.target.files[0];
